@@ -82,7 +82,7 @@ window.Game.Music = (function () {
   // each zone of a level pushes a little faster, and the last zone jumps up a key
   function zoneTempo() {
     if (!levelVariety() || window.Game.mode !== 'arena' || typeof zoneIndex !== 'number') { keyShift = 0; return 1; }
-    keyShift = zoneIndex >= 2 ? 2 : 0;
+    keyShift = zoneIndex >= (window.Game.ZONES || 3) - 1 ? 2 : 0;
     return 1 + zoneIndex * 0.035;
   }
   function readMood() {

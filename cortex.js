@@ -518,7 +518,7 @@ window.Game.Cortex = (function () {
   const baseSpawn = spawnZoneEnemies;
   // eslint-disable-next-line no-func-assign
   spawnZoneEnemies = function (zIdx) {
-    if (window.Game.mode === 'arena' && currentStageIdx() === STAGE && zIdx === 2) return spawnBoss();
+    if (window.Game.mode === 'arena' && currentStageIdx() === STAGE && zIdx === LAST_ZONE) return spawnBoss();
     st.active = st.active && currentStageIdx() === STAGE;
     return baseSpawn(zIdx);
   };
@@ -587,9 +587,9 @@ window.Game.Cortex = (function () {
     wave = 8;
     setupLevel(8);
     enemies = [];
-    zoneIndex = 2; zoneLockX = 2880; cameraX = 1920;
-    squad.forEach((p, i) => { p.x = 2200 + (i % 2) * 70; p.y = 300 + i * 45; });
-    spawnZoneEnemies(2);
+    zoneIndex = LAST_ZONE; zoneLockX = levelWidth; cameraX = levelWidth - 960;
+    squad.forEach((p, i) => { p.x = cameraX + 280 + (i % 2) * 70; p.y = 300 + i * 45; });
+    spawnZoneEnemies(LAST_ZONE);
   }
   (function addButton() {
     const prac = [...document.querySelectorAll('button')].find(b => /PRACTICE/.test(b.textContent));

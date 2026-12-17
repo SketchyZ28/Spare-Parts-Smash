@@ -44,8 +44,8 @@ window.Game.Props = (function () {
   function setup(stage, isPractice) {
     props = []; debris = [];
     const set = STAGE_SETS[stage] || STAGE_SETS[0];
-    const width = isPractice ? 1400 : 2880;
-    const count = isPractice ? 4 : set.length;
+    const width = isPractice ? 1400 : (typeof levelWidth === 'number' && levelWidth > 1400 ? levelWidth : 3840);
+    const count = isPractice ? 4 : Math.round(set.length * width / 2880);
     let seed = 1234 + (typeof wave === 'number' ? wave : 1) * 97;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     for (let i = 0; i < count; i++) {

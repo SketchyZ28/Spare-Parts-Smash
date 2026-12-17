@@ -6,20 +6,20 @@
 // =========================================================
 
 (function () {
-  const ACTIONS = ['attack', 'kick', 'grab', 'jump', 'special', 'somersault', 'crouch', 'dash', 'overdrive', 'pause'];
+  const ACTIONS = ['attack', 'kick', 'grab', 'parts', 'jump', 'special', 'somersault', 'crouch', 'dash', 'overdrive', 'pause'];
   const MOVES = ['up', 'down', 'left', 'right'];
   const NAMES = {
     up: 'MOVE UP', down: 'MOVE DOWN', left: 'MOVE LEFT', right: 'MOVE RIGHT',
-    attack: 'ARM ATTACK', kick: 'KICK', grab: 'GRAB / SLAM / REVIVE', jump: 'JUMP / THROW / LEAP OFF',
+    attack: 'ARM ATTACK', kick: 'KICK', grab: 'GRAB / SLAM / REVIVE', parts: 'PARTS: PICK UP / SWAP', jump: 'JUMP / THROW / LEAP OFF',
     special: 'SPECIAL MOVE', somersault: 'SOMERSAULT', crouch: 'CROUCH', dash: 'DASH', overdrive: 'OVERDRIVE', pause: 'PAUSE'
   };
   const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D-UP', 'D-DOWN', 'D-LEFT', 'D-RIGHT', 'HOME'];
   const padName = i => (i === null || i === undefined || i < 0) ? '---' : `${PAD_NAMES[i] || 'BTN'} (${i})`;
 
-  const DEFAULT_PAD = { attack: 2, kick: 0, grab: 1, jump: 3, special: 7, somersault: 6, crouch: 4, dash: 5, overdrive: 11, pause: 9 };
+  const DEFAULT_PAD = { attack: 2, kick: 0, grab: 1, parts: 10, jump: 3, special: 7, somersault: 6, crouch: 4, dash: 5, overdrive: 11, pause: 9 };
   const DEFAULT_KEYS = [
-    { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', attack: 'KeyJ', kick: 'KeyU', grab: 'KeyK', jump: 'Space', special: 'KeyE', somersault: 'KeyV', crouch: 'KeyC', dash: 'ShiftLeft', overdrive: 'KeyQ', pause: 'KeyP' },
-    { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', attack: 'KeyN', kick: 'Period', grab: 'KeyM', jump: 'Enter', special: 'Quote', somersault: 'Slash', crouch: 'Comma', dash: 'ControlRight', overdrive: 'ShiftRight', pause: 'Backspace' },
+    { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', attack: 'KeyJ', kick: 'KeyU', grab: 'KeyK', parts: 'KeyF', jump: 'Space', special: 'KeyE', somersault: 'KeyV', crouch: 'KeyC', dash: 'ShiftLeft', overdrive: 'KeyQ', pause: 'KeyP' },
+    { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', attack: 'KeyN', kick: 'Period', grab: 'KeyM', parts: 'Semicolon', jump: 'Enter', special: 'Quote', somersault: 'Slash', crouch: 'Comma', dash: 'ControlRight', overdrive: 'ShiftRight', pause: 'Backspace' },
     {}, {}
   ];
   const STORE_KEY = 'sparePartsSmash_controls_v4';
@@ -106,7 +106,7 @@
   const prevHeld = [{}, {}, {}, {}];
   let frameState = [0, 1, 2, 3].map(() => blank());
   function blank() {
-    return { mx: 0, my: 0, attack: false, kick: false, grab: false, jump: false, jumpHeld: false, crouch: false, special: false, somersault: false, dash: false, overdrive: false, pause: false, held: {} };
+    return { mx: 0, my: 0, smx: 0, smy: 0, dx: 0, dy: 0, hasPad: false, attack: false, kick: false, grab: false, parts: false, jump: false, jumpHeld: false, crouch: false, special: false, somersault: false, dash: false, overdrive: false, pause: false, held: {} };
   }
 
   function computeSlot(slot) {
@@ -125,6 +125,10 @@
       const ax0 = axis(pad, 0), ax1 = axis(pad, 1);
       if (Math.abs(ax0) > 0.22) st.mx = ax0;
       if (Math.abs(ax1) > 0.22) st.my = ax1;
+      st.hasPad = true;
+      st.smx = st.mx; st.smy = st.my;           // keys + stick only (no D-pad) - the parts menu uses the D-pad on its own
+      st.dx = (btnDown(pad, 15) ? 1 : 0) - (btnDown(pad, 14) ? 1 : 0);
+      st.dy = (btnDown(pad, 13) ? 1 : 0) - (btnDown(pad, 12) ? 1 : 0);
       if (btnDown(pad, 14)) st.mx = -1;
       if (btnDown(pad, 15)) st.mx = 1;
       if (btnDown(pad, 12)) st.my = -1;
@@ -153,7 +157,7 @@
   // Same API the rest of the game already uses - but now it never "uses up" a press
   window.Game.readSlotInput = function (slotIndex) {
     const s = frameState[slotIndex] || blank();
-    return { mx: s.mx, my: s.my, attack: s.attack, attackHeld: !!(s.held && s.held.attack), kick: s.kick, grab: s.grab, jump: s.jump, jumpHeld: s.jumpHeld, crouch: s.crouch, special: s.special, somersault: s.somersault, dash: s.dash, overdrive: s.overdrive, pause: s.pause };
+    return { mx: s.mx, my: s.my, smx: s.smx, smy: s.smy, dx: s.dx, dy: s.dy, hasPad: s.hasPad, parts: s.parts, attack: s.attack, attackHeld: !!(s.held && s.held.attack), kick: s.kick, grab: s.grab, jump: s.jump, jumpHeld: s.jumpHeld, crouch: s.crouch, special: s.special, somersault: s.somersault, dash: s.dash, overdrive: s.overdrive, pause: s.pause };
   };
   // keep the old global map pointing at P1's pad bindings for anything that still reads it
   window.Game.PadMap = cfg[0].pad;
@@ -352,8 +356,8 @@
     const k = i => cfg[i].keys;
     const L = keyLabel;
     hint.innerHTML =
-      `PAD: Stick=Move | Atk=${padName(cfg[0].pad.attack)} | Kick=${padName(cfg[0].pad.kick)} | Grab=${padName(cfg[0].pad.grab)} | Jump=${padName(cfg[0].pad.jump)} | Special=${padName(cfg[0].pad.special)} | Flip=${padName(cfg[0].pad.somersault)} | Dash=${padName(cfg[0].pad.dash)} | Pause=${padName(cfg[0].pad.pause)}<br/>` +
-      `P1: ${L(k(0).up)}${L(k(0).left)}${L(k(0).down)}${L(k(0).right)} Atk=${L(k(0).attack)} Kick=${L(k(0).kick)} Grab=${L(k(0).grab)} Jump=${L(k(0).jump)} Special=${L(k(0).special)} Flip=${L(k(0).somersault)} Dash=${L(k(0).dash)} Pause=${L(k(0).pause)} &nbsp;|&nbsp; ` +
+      `PAD: Stick=Move | Atk=${padName(cfg[0].pad.attack)} | Kick=${padName(cfg[0].pad.kick)} | Grab=${padName(cfg[0].pad.grab)} | Parts=${padName(cfg[0].pad.parts)} | Jump=${padName(cfg[0].pad.jump)} | Special=${padName(cfg[0].pad.special)} | Flip=${padName(cfg[0].pad.somersault)} | Dash=${padName(cfg[0].pad.dash)} | Pause=${padName(cfg[0].pad.pause)}<br/>` +
+      `P1: ${L(k(0).up)}${L(k(0).left)}${L(k(0).down)}${L(k(0).right)} Atk=${L(k(0).attack)} Kick=${L(k(0).kick)} Grab=${L(k(0).grab)} Parts=${L(k(0).parts)} Jump=${L(k(0).jump)} Special=${L(k(0).special)} Flip=${L(k(0).somersault)} Dash=${L(k(0).dash)} Pause=${L(k(0).pause)} &nbsp;|&nbsp; ` +
       `P2: Arrows Atk=${L(k(1).attack)} Kick=${L(k(1).kick)} Grab=${L(k(1).grab)} Jump=${L(k(1).jump)} &nbsp;—&nbsp; <span style="color:#ffd740">CONTROLS button to change</span>`;
   }
 

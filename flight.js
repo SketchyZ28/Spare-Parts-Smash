@@ -11,7 +11,7 @@
 window.Game.Flight = (function () {
   const SPEED = 3.2;          // auto-scroll speed during the flight
   const LENGTH = 2700;        // how far the flight goes (px)
-  const fl = { active: false, t: 0, startX: 0, nextWave: 1, pickups: [], spawnT: 0, dronesLeft: 0, landing: 0, clouds: [], islands: [] };
+  const fl = { prep: null, active: false, t: 0, startX: 0, nextWave: 1, pickups: [], spawnT: 0, dronesLeft: 0, landing: 0, clouds: [], islands: [] };
 
   const PALETTES = [ // sky per destination stage
     ['#0b0221', '#5a0f63', '#ff3d7f'], ['#140602', '#6b2408', '#ff8a3d'], ['#02010d', '#1a1150', '#4527a0'],
@@ -103,9 +103,100 @@ window.Game.Flight = (function () {
     }
   }
 
+  // ---------------- STAGE CLEAR: JETPACK RACK ----------------
+  // When a stage is cleared a row of jetpacks appears on stands across the floor, one per robot still in the game.
+  // Walk through one to strap it on. The flight launches once every remaining robot has a jetpack.
+  const AUTO_LAUNCH = 60 * 30;   // safety net: if someone never grabs theirs (controller asleep), launch after 30 s anyway
+  const remaining = () => squad.filter(p => p.hp > 0 || p.downed);
+  function prepare(nextWave) {
+    const who = remaining();
+    enemies = []; projectiles = []; incomingMissiles = [];
+    zoneLockX = Math.max(zoneLockX, cameraX + canvas.width);
+    const n = Math.max(1, who.length);
+    // a diagonal line across the lanes, ahead of where the squad is standing
+    const startX = Math.min(cameraX + canvas.width - 140 - (n - 1) * 95, Math.max(cameraX + 360, who.reduce((a, p) => Math.max(a, p.x), 0) + 160));
+    const racks = who.map((p, i) => ({ x: startX + i * 95, y: n === 1 ? 375 : 285 + i * (190 / (n - 1)), taken: null, pop: 0 }));
+    fl.prep = { nextWave, t: 0, racks, launch: 0 };
+    window.Game.Sound.powerup();
+  }
+  function rackFor(p) {
+    if (!fl.prep || p.jetpack || fl.prep.launch) return null;
+    const free = fl.prep.racks.filter(r => !r.taken);
+    // CPUs head for the closest free rack (humans can grab any of them)
+    return free.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0] || null;
+  }
+  function updatePrep() {
+    const P = fl.prep; P.t++;
+    const who = remaining();
+    who.forEach(p => {
+      if (p.downed) { p.downed = false; p.hp = Math.max(p.hp, Math.round(p.maxHp * 0.5)); }
+      if (p.jetpack) return;
+      const r = P.racks.find(r => !r.taken && Math.abs(r.x - p.x) < 42 && Math.abs(r.y - p.y) < 34 && (p.z || 0) < 50);
+      if (r) {
+        r.taken = p; r.pop = 1;
+        p.carrying = null; p.carryingItem = null;
+        give(p, Infinity);
+        addPopup(p.x, p.y - 120, `${p.label} READY!`, p.neonColor || '#ffd740');
+        addSparks(p.x, p.y - 60, '#ffd740', 14);
+        window.Game.Sound.powerup();
+      }
+    });
+    if (!P.launch && P.t > AUTO_LAUNCH) who.forEach(p => { if (!p.jetpack) { give(p, Infinity); const r = P.racks.find(r => !r.taken); if (r) r.taken = p; } });
+    if (!P.launch && who.length && who.every(p => p.jetpack)) { P.launch = 1; addPopup(cameraX + canvas.width / 2, 230, 'EVERYONE READY — LIFT OFF!', '#ff9100'); window.Game.Sound.jet && window.Game.Sound.jet(); }
+    if (P.launch && ++P.launch > 60) { fl.prep = null; wave = P.nextWave; start(P.nextWave); }
+  }
+  function drawPrep(time) {
+    const P = fl.prep; if (!P) return;
+    // jetpacks on their stands
+    P.racks.forEach((r, i) => {
+      const sx = r.x - cameraX, sy = r.y;
+      if (r.pop > 0 && r.pop < 30) { r.pop++; ctx.strokeStyle = `rgba(255,215,64,${1 - r.pop / 30})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(sx, sy, 20 + r.pop * 2, 7 + r.pop * 0.6, 0, 0, 7); ctx.stroke(); }
+      // stand + glowing pad
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.ellipse(sx, sy + 2, 26, 8, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = r.taken ? 'rgba(0,230,118,0.5)' : (Math.floor(time / 200 + i) % 2 ? '#ffd740' : '#ff9100'); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(sx, sy, 24, 7, 0, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#37474f'; ctx.fillRect(sx - 3, sy - 58, 6, 58); ctx.fillRect(sx - 14, sy - 60, 28, 5);
+      if (r.taken) return;
+      const bob = Math.sin(time * 0.005 + i) * 3;
+      ctx.save(); ctx.translate(sx, sy - 86 + bob);
+      ctx.fillStyle = '#546e7a'; ctx.strokeStyle = '#ff9100'; ctx.lineWidth = 1.5;
+      ctx.fillRect(-12, 0, 11, 30); ctx.strokeRect(-12, 0, 11, 30); ctx.fillRect(1, 0, 11, 30); ctx.strokeRect(1, 0, 11, 30);
+      ctx.fillStyle = '#ff9100'; ctx.fillRect(-12, 7, 24, 5);
+      ctx.fillStyle = '#263238'; ctx.fillRect(-9, 30, 6, 6); ctx.fillRect(3, 30, 6, 6);
+      ctx.restore();
+      // bouncing arrow
+      const ay = sy - 112 + Math.abs(Math.sin(time * 0.006 + i)) * -8;
+      ctx.fillStyle = '#ffd740'; ctx.beginPath(); ctx.moveTo(sx - 9, ay); ctx.lineTo(sx + 9, ay); ctx.lineTo(sx, ay + 11); ctx.closePath(); ctx.fill();
+    });
+  }
+  function drawPrepBanner(time) {
+    const P = fl.prep; if (!P) return;
+    const k = Math.min(1, P.t / 14), w = canvas.width;
+    ctx.save();
+    ctx.fillStyle = `rgba(5,3,13,${0.72 * k})`; ctx.fillRect(0, 112, w, 76);
+    ctx.fillStyle = '#ffd740'; ctx.fillRect(0, 112, w * k, 3); ctx.fillRect(w * (1 - k), 185, w * k, 3);
+    ctx.textAlign = 'center';
+    const s = P.t < 14 ? 1.6 - 0.6 * (P.t / 14) : 1;
+    ctx.translate(w / 2, 152); ctx.scale(s, s);
+    ctx.font = 'italic 900 38px sans-serif'; ctx.lineWidth = 7; ctx.strokeStyle = '#14141c';
+    ctx.strokeText(`STAGE ${P.nextWave - 1} CLEAR!`, 0, 0); ctx.fillStyle = '#00e676'; ctx.fillText(`STAGE ${P.nextWave - 1} CLEAR!`, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const who = remaining(), have = who.filter(p => p.jetpack).length;
+    ctx.font = 'bold 14px monospace'; ctx.fillStyle = '#ffd740';
+    const msg = P.launch ? 'LIFT OFF!' : (Math.floor(time / 400) % 2 ? 'GRAB A JETPACK TO FLY TO THE NEXT STAGE!' : `JETPACKS: ${have} / ${who.length}`);
+    ctx.fillText(msg, w / 2, 178);
+    if (!P.launch && P.t > AUTO_LAUNCH - 300) { ctx.fillStyle = '#ff9100'; ctx.fillText(`AUTO LAUNCH IN ${Math.ceil((AUTO_LAUNCH - P.t) / 60)}`, w / 2, 206); }
+    ctx.restore();
+  }
+  // rack sits on the floor (under the robots); the banner goes on top of everything
+  const L = window.Game.Levels;
+  if (L && L.drawUnder) { const baseUnder = L.drawUnder; L.drawUnder = function (t) { baseUnder.apply(this, arguments); if (fl.prep) drawPrep(t); }; }
+  const Sc = window.Game.Scenery;
+  if (Sc && Sc.drawForeground) { const baseFg = Sc.drawForeground; Sc.drawForeground = function (t) { baseFg.apply(this, arguments); if (fl.prep) drawPrepBanner(t); }; }
+
   // ---------------- LEVEL-TO-LEVEL FLIGHT ----------------
   function start(nextWave) {
-    fl.active = true; fl.t = 0; fl.nextWave = nextWave; fl.landing = 0;
+    fl.prep = null; fl.active = true; fl.t = 0; fl.nextWave = nextWave; fl.landing = 0;
     fl.startX = cameraX;
     fl.spawnT = 140; fl.pickups = [];
     enemies = []; projectiles = []; powerups = []; barrels = []; pitGaps = []; floorTraps = []; droppedLimbs = []; incomingMissiles = [];
@@ -205,6 +296,7 @@ window.Game.Flight = (function () {
   }
 
   function update() {
+    if (fl.prep && !fl.active) { if (window.Game.mode === 'arena') updatePrep(); else fl.prep = null; return; }
     if (!fl.active) return;
     fl.t++;
     // auto-scroll
@@ -318,5 +410,5 @@ window.Game.Flight = (function () {
 
   window.Game.Scenery.register(99, flightBg, flightFg);
 
-  return { start, give, take, thrust, drawJetpack, updateDrone, drawDrone, update, get active() { return fl.active; }, state: fl };
+  return { start, prepare, rackFor, give, take, thrust, drawJetpack, updateDrone, drawDrone, update, get active() { return fl.active; }, get preparing() { return !!fl.prep; }, state: fl };
 })();

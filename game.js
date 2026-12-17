@@ -13,7 +13,7 @@ let isPaused = false;
 let pauseSelection = 0;
 
 let cameraX = 0;
-let levelWidth = 2880;
+let levelWidth = 3840;
 let zoneIndex = 0;
 let zoneLockX = 960;
 let missileTimer = 420;
@@ -21,6 +21,9 @@ let missileTimer = 420;
 // ===== STAGES =====
 const STAGE_NAMES = ['NEON CITY', 'SCRAPYARD FOUNDRY', 'ORBITAL STATION', 'NEON HIGHWAY', 'ARCADE GRAVEYARD', 'ICE MOON BASE', 'ROBOT FACTORY LINE', 'CORTEX CORE'];
 const STAGE_COUNT = STAGE_NAMES.length;
+const ZONES = 4;                 // screens per level (each 960px wide); the last one holds the boss
+const LAST_ZONE = ZONES - 1;
+window.Game.ZONES = ZONES;
 function currentStageIdx() {
   if (window.Game.Flight && window.Game.Flight.active) return 99;
   if (window.Game.mode === 'battle' && window.Game.Battle) return window.Game.Battle.stageIdx();
@@ -128,6 +131,7 @@ function setupLevel(waveNum) {
   enemies = new Array(); barrels = new Array(); pitGaps = new Array();
   floorTraps = new Array(); droppedLimbs = new Array(); incomingMissiles = new Array();
   cameraX = 0; zoneIndex = 0;
+  if (window.Game.Flight && window.Game.Flight.state) window.Game.Flight.state.prep = null;
   if (window.Game.Specials) window.Game.Specials.clear();
 
   if (window.Game.mode === 'practice') {
@@ -146,13 +150,14 @@ function setupLevel(waveNum) {
     return;
   }
 
-  levelWidth = 2880; zoneLockX = 960;
-  pitGaps.push({ x: 1120, w: 96 }, { x: 2040, w: 106 });
+  levelWidth = 960 * ZONES; zoneLockX = 960;
+  pitGaps.push({ x: 1120, w: 96 }, { x: 2040, w: 106 }, { x: 3000, w: 100 });
   floorTraps.push(
     { kind: 'magnet', x: 680, y: 315 }, { kind: 'grinder', x: 1460, y: 410 },
-    { kind: 'magnet', x: 1780, y: 320 }, { kind: 'grinder', x: 2350, y: 375 }
+    { kind: 'magnet', x: 1780, y: 320 }, { kind: 'grinder', x: 2350, y: 375 },
+    { kind: 'magnet', x: 2700, y: 330 }, { kind: 'grinder', x: 3330, y: 420 }
   );
-  barrels.push({ x: 420, y: 310 }, { x: 1380, y: 320 }, { x: 2280, y: 435 });
+  barrels.push({ x: 420, y: 310 }, { x: 1380, y: 320 }, { x: 2280, y: 435 }, { x: 3180, y: 330 });
 
   const stageNames = STAGE_NAMES;
   addPopup(canvas.width / 2, 185, `LEVEL ${waveNum} // ${stageNames[(waveNum - 1) % STAGE_COUNT]}`, '#00e5ff');
@@ -163,7 +168,7 @@ function setupLevel(waveNum) {
 }
 
 function spawnZoneEnemies(zIdx) {
-  const isBossZone = (zIdx === 2) && (wave % 3 === 0);
+  const isBossZone = (zIdx === LAST_ZONE) && (wave % 3 === 0);
   const spawnBaseX = zIdx * 960 + 780;
 
   if (isBossZone) {
@@ -377,6 +382,12 @@ function updateSquad() {
         p.y = Math.max(245, Math.min(495, p.y + p.vy));
         if (downedMate && Math.hypot(dx, dy) <= 68) triggerGrabAction(p);
         else if (!downedMate && Math.abs(dx) <= desiredDist + 25 && Math.abs(dy) <= 25 && Math.random() < 0.06) triggerAttack(p);
+      } else if (window.Game.Flight && window.Game.Flight.rackFor && window.Game.Flight.rackFor(p)) {
+        const r = window.Game.Flight.rackFor(p);   // walk over and grab a jetpack off the rack
+        const dx = r.x - p.x, dy = r.y - p.y;
+        p.facing = dx >= 0 ? 1 : -1;
+        if (Math.abs(dx) > 6) p.x += Math.sign(dx) * Math.min(Math.abs(dx), baseSpeed * 0.8);
+        if (Math.abs(dy) > 6) p.y += Math.sign(dy) * Math.min(Math.abs(dy), baseSpeed * 0.65);
       } else {
         const lead = squad.find(m => !m.isCpu && m.hp > 0);
         if (lead && Math.abs(lead.x - p.x) > 110) {
@@ -390,6 +401,8 @@ function updateSquad() {
       if (p.magnetLock > 0) { p.magnetLock--; if (inp.jump) p.magnetLock -= 22; return; }
 
       let ix = inp.mx; let iy = inp.my;
+      const partsMenu = window.Game.Parts ? window.Game.Parts.handle(p, inp) : null;   // parts menu open: D-pad picks, stick still walks
+      if (partsMenu) { ix = partsMenu.mx; iy = partsMenu.my; }
       const mag = Math.hypot(ix, iy);
       if (mag > 1) { ix /= mag; iy /= mag; }
 
@@ -632,10 +645,12 @@ function updateEnemiesAndScroll() {
 
   enemies = enemies.filter(e => e.hp > 0);
 
-  if (window.Game.mode === 'arena' && enemies.length === 0 && !(window.Game.Flight && window.Game.Flight.active)) {
-    if (zoneIndex < 2) {
+  if (window.Game.mode === 'arena' && enemies.length === 0 && !(window.Game.Flight && (window.Game.Flight.active || window.Game.Flight.preparing))) {
+    if (zoneIndex < LAST_ZONE) {
       zoneIndex++; zoneLockX = (zoneIndex + 1) * 960;
-      addPopup(cameraX + canvas.width / 2, 180, 'ZONE CLEAR! MOVE RIGHT ->', '#00e676');
+      addPopup(cameraX + canvas.width / 2, 180, `ZONE ${zoneIndex}/${ZONES} CLEAR! MOVE RIGHT ->`, '#00e676');
+      if (zoneIndex === LAST_ZONE) addPopup(cameraX + canvas.width / 2, 210, 'FINAL ZONE AHEAD!', '#ff4081');
+      if (window.Game.Sound) window.Game.Sound.powerup();
       spawnZoneEnemies(zoneIndex);
     } else {
       wave++;
@@ -644,8 +659,8 @@ function updateEnemiesAndScroll() {
         else if (p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + 35);
       });
       window.Game.Sound.powerup();
-      addPopup(cameraX + canvas.width / 2, 220, 'LEVEL CLEAR! SQUAD REPAIRED +35', '#ffd740');
-      if (window.Game.Flight) window.Game.Flight.start(wave); else setupLevel(wave);
+      addPopup(cameraX + canvas.width / 2, 250, 'SQUAD REPAIRED +35', '#ffd740');
+      if (window.Game.Flight) { wave--; window.Game.Flight.prepare(wave + 1); } else setupLevel(wave);   // the level number ticks over at lift-off
     }
   }
 
@@ -656,6 +671,7 @@ function updateEnemiesAndScroll() {
 
 function updateIncomingMissiles(time) {
   if (window.Game.mode !== 'arena') return;
+  if (window.Game.Flight && window.Game.Flight.preparing) return;
   missileTimer--;
   if (missileTimer <= 0) {
     missileTimer = Math.max(320, 620 - wave * 35);
@@ -844,9 +860,24 @@ function drawHud(time) {
   const modeTxt = window.Game.mode === 'practice' ? 'TRAINING DOJO [START/P = PAUSE]' : `LVL ${wave} (${stageNames[(wave - 1) % STAGE_COUNT]})  //  TEAM: ${teamScore}`;
   ctx.fillText(modeTxt, canvas.width - 20, 76);
 
-  if (window.Game.mode === 'arena' && enemies.length === 0 && Math.floor(time / 250) % 2 === 0) {
-    ctx.fillStyle = '#00e676'; ctx.font = 'bold 22px monospace'; ctx.textAlign = 'right';
-    ctx.fillText('GO! ==>', canvas.width - 28, 130);
+  const flying = window.Game.Flight && (window.Game.Flight.active || window.Game.Flight.preparing);
+  if (window.Game.mode === 'arena' && !flying) {
+    // zone tracker: one box per screen of the level, the last one is the boss/final zone
+    const bw = 22, gap = 6, x0 = canvas.width - 20 - ZONES * (bw + gap) + gap, y0 = 88;
+    ctx.font = 'bold 11px monospace'; ctx.textAlign = 'right'; ctx.fillStyle = '#9ad7ff';
+    ctx.fillText('ZONE', x0 - 8, y0 + 11);
+    for (let z = 0; z < ZONES; z++) {
+      const done = z < zoneIndex, here = z === zoneIndex, x = x0 + z * (bw + gap);
+      ctx.fillStyle = done ? '#00e676' : (here ? (Math.floor(time / 300) % 2 ? '#ffd740' : '#ff9100') : 'rgba(255,255,255,0.12)');
+      ctx.fillRect(x, y0, bw, 14);
+      ctx.strokeStyle = z === LAST_ZONE ? '#ff4081' : '#00e5ff'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y0, bw, 14);
+      if (z === LAST_ZONE) { ctx.fillStyle = '#14141c'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.fillText('★', x + bw / 2, y0 + 11); }
+    }
+    // the next zone is open but the squad hasn't walked into it yet
+    if (zoneIndex > 0 && cameraX < zoneIndex * 960 - 160 && Math.floor(time / 250) % 2 === 0) {
+      ctx.fillStyle = '#00e676'; ctx.font = 'bold 26px monospace'; ctx.textAlign = 'right';
+      ctx.fillText('GO! ==>', canvas.width - 28, 140);
+    }
   }
 
   const boss = enemies.find(e => e.isBoss && e.hp > 0);
